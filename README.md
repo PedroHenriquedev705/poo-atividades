@@ -361,3 +361,154 @@ public class PedidoService {
 ```
 
 Para trocar e-mail por SMS, basta passar outra implementação no construtor; `PedidoService` não muda. Nos testes, usa-se um `Notificador` falso, sem enviar mensagens de verdade.
+
+
+# Lista 07
+
+## Questão 1: Hierarquia das exceções em Java
+
+Todas as exceções em Java são objetos de classes que descendem de `Throwable`:
+
+```text
+Object
+ └── Throwable
+      ├── Error
+      │    ├── OutOfMemoryError
+      │    └── StackOverflowError
+      └── Exception
+           ├── IOException            (checked)
+           ├── SQLException           (checked)
+           └── RuntimeException       (unchecked)
+                ├── NullPointerException
+                ├── IllegalArgumentException
+                └── ArrayIndexOutOfBoundsException
+```
+
+| Classe | O que representa | Checked? | Deve ser capturada? |
+|---|---|---|---|
+| `Throwable` | Raiz da hierarquia. Só objetos `Throwable` podem ser lançados com `throw` e capturados com `catch`. | - | - |
+| `Error` | Problemas graves da JVM ou do ambiente (falta de memória, estouro de pilha). | Não | Não. A aplicação normalmente não consegue se recuperar. |
+| `Exception` | Condições anormais que a aplicação pode prever e tratar (arquivo não encontrado, falha de conexão). | **Sim** (exceto `RuntimeException`) | Sim. O compilador obriga a tratar com `try-catch` ou declarar com `throws`. |
+| `RuntimeException` | Subclasse de `Exception`. Em geral são erros de programação (referência nula, índice inválido, argumento errado). | Não | Opcional. O compilador não obriga. |
+
+### Diferença entre checked e unchecked
+
+- **Checked** (`Exception` e subclasses, exceto `RuntimeException`): o compilador **exige** tratamento ou declaração com `throws`.
+- **Unchecked** (`RuntimeException`, `Error` e subclasses): o compilador **não exige** tratamento. Normalmente são evitadas corrigindo o código (por exemplo, testando `null` antes de usar).
+
+### Resumo das diferenças
+
+- `Throwable` é a **superclasse** de tudo o que pode ser lançado.
+- `Error` indica problema **da JVM/ambiente**, e não deve ser tratado pela aplicação.
+- `Exception` indica problema **recuperável**, e é verificada pelo compilador.
+- `RuntimeException` é uma `Exception` **não verificada**, ligada normalmente a falhas de lógica do programa.
+
+
+
+## Questão 2: Bloco try-with-resources
+
+### O que é
+
+É uma forma do `try` (introduzida no **Java 7**) em que os recursos são declarados entre parênteses e **fechados automaticamente** ao final do bloco, tendo ocorrido exceção ou não. Não é preciso escrever o `finally` com `close()`.
+
+**Sem try-with-resources:**
+
+```java
+BufferedReader br = null;
+try {
+    br = new BufferedReader(new FileReader("dados.txt"));
+    System.out.println(br.readLine());
+} catch (IOException e) {
+    System.out.println("Erro: " + e.getMessage());
+} finally {
+    if (br != null) {
+        try {
+            br.close();
+        } catch (IOException e) {
+            // ...
+        }
+    }
+}
+```
+
+**Com try-with-resources:**
+
+```java
+try (BufferedReader br = new BufferedReader(new FileReader("dados.txt"))) {
+    System.out.println(br.readLine());
+} catch (IOException e) {
+    System.out.println("Erro: " + e.getMessage());
+}
+// br.close() é chamado automaticamente
+```
+
+### Quando usar
+
+Sempre que se trabalha com recursos que precisam ser fechados: arquivos, streams, conexões com banco de dados, sockets, `Scanner` etc. Isso evita **vazamento de recursos** (*resource leak*) e deixa o código menor e mais legível.
+
+### Interfaces compatíveis
+
+O recurso só funciona com classes que implementam:
+
+- **`java.lang.AutoCloseable`**: possui `void close() throws Exception`.
+- **`java.io.Closeable`**: subinterface de `AutoCloseable`, com `void close() throws IOException`.
+
+Exemplos de classes compatíveis: `Scanner`, `BufferedReader`, `FileReader`, `FileInputStream`, `Connection`, `Statement` e `ResultSet` (JDBC).
+
+### Detalhes importantes
+
+- É possível declarar **vários recursos**, separados por `;`. Eles são fechados na **ordem inversa** da declaração.
+- Se o corpo do `try` e o `close()` lançarem exceção, a do corpo é a principal e a do `close()` fica como **suprimida** (acessível por `getSuppressed()`).
+- A partir do **Java 9**, é possível usar uma variável já declarada, desde que seja `final` ou *effectively final*: `try (br) { ... }`.
+
+
+
+## Questão 3: Multi-catch (Java 7)
+
+### O que é
+
+O multi-catch permite capturar **vários tipos de exceção em um único bloco `catch`**, separados por `|`, quando o tratamento é o mesmo. Isso evita código repetido.
+
+**Antes:**
+
+```java
+try {
+    // ...
+} catch (IOException e) {
+    System.out.println("Erro: " + e.getMessage());
+} catch (SQLException e) {
+    System.out.println("Erro: " + e.getMessage());
+}
+```
+
+**Com multi-catch:**
+
+```java
+try {
+    // ...
+} catch (IOException | SQLException e) {
+    System.out.println("Erro: " + e.getMessage());
+}
+```
+
+### Principal cuidado
+
+Os tipos listados **não podem ter relação de herança entre si** (um não pode ser subclasse do outro). Se tiverem, o código **não compila**, pois o tipo mais específico seria redundante.
+
+```java
+// ERRO de compilação: FileNotFoundException é subclasse de IOException
+catch (IOException | FileNotFoundException e) { }
+
+// Correto: usar apenas a superclasse...
+catch (IOException e) { }
+
+// ...ou separar em dois catch, com o mais específico primeiro
+catch (FileNotFoundException e) { }
+catch (IOException e) { }
+```
+
+### Outros pontos de atenção
+
+- O parâmetro `e` é **implicitamente `final`**: não pode ser reatribuído dentro do bloco.
+- Dentro do `catch`, só é possível usar os métodos **comuns** aos tipos listados (os da superclasse em comum, como `Exception` ou `Throwable`).
+- Só deve ser usado quando o tratamento for realmente o **mesmo** para todas as exceções.
